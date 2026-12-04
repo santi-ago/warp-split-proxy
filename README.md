@@ -9,6 +9,9 @@ Nació de un caso real: un proveedor que descarta el tráfico hacia algunas IPs 
 Como cientos de sitios comparten esas IPs, se caen todos a la vez. WARP los recupera, pero
 no hace falta mandar *todo* por WARP.
 
+**[⬇ Descargar la última versión (firmada por Mozilla)](https://github.com/santi-ago/warp-split-proxy/releases/latest)** ·
+[Instrucciones de instalación](#instalación)
+
 ## Cómo funciona
 
 - **Enrutamiento por lista:** los dominios de la lista (con sus subdominios) van por el proxy
@@ -46,24 +49,42 @@ no hace falta mandar *todo* por WARP.
 
 ## Instalación
 
-### Temporal (para probar)
+### Versión firmada (recomendada)
+
+1. Cumple los [requisitos](#requisitos): WARP en modo Proxy y sin otras extensiones de proxy.
+2. Descarga el archivo `.xpi` de la
+   **[última versión](https://github.com/santi-ago/warp-split-proxy/releases/latest)** (en *Assets*).
+3. Arrastra el `.xpi` a una ventana de Firefox y acepta los permisos.
+   También puedes ir a `about:addons` → ⚙️ → **Instalar complemento desde archivo…**
+
+Está firmada por Mozilla (distribución no listada), así que queda instalada de forma permanente.
+Si tenías cargada una versión temporal, quítala antes en `about:debugging`.
+
+### Temporal (para desarrollo)
 
 1. Abre `about:debugging#/runtime/this-firefox`.
 2. **Cargar complemento temporal…** y elige `manifest.json` de esta carpeta.
 
 Se borra al cerrar Firefox.
 
-### Permanente
+### Firmar una versión propia
 
-Firefox solo instala de forma permanente extensiones firmadas. Para firmarla sin publicarla
-(canal *unlisted*), crea una clave de API en
-[addons.mozilla.org](https://addons.mozilla.org/developers/addon/api/key/) y ejecuta:
+Firefox solo instala de forma permanente extensiones firmadas. Cada firma necesita un número de
+`version` mayor en `manifest.json`.
 
-```powershell
-npx web-ext sign --channel=unlisted --api-key=<JWT issuer> --api-secret=<JWT secret>
-```
+- **Desde la web:** comprime los archivos de la extensión (con `manifest.json` en la raíz, sin
+  `README.md` ni `.gitignore`) y súbelos en el
+  [Developer Hub](https://addons.mozilla.org/developers/addon/submit/distribution) eligiendo
+  **On your own**. Cuando se apruebe, descarga el `.xpi` con clic derecho → *Guardar enlace como…*
+  (un clic normal lo instala en Firefox).
+- **Con `web-ext`** (requiere Node.js): crea una clave de API en
+  [addons.mozilla.org](https://addons.mozilla.org/developers/addon/api/key/) y ejecuta:
 
-Esto genera un `.xpi` firmado en `web-ext-artifacts/` que puedes instalar arrastrándolo a Firefox.
+  ```powershell
+  npx web-ext sign --channel=unlisted --api-key=<JWT issuer> --api-secret=<JWT secret> --ignore-files README.md dist
+  ```
+
+  Esto genera un `.xpi` firmado en `web-ext-artifacts/` que puedes instalar arrastrándolo a Firefox.
 
 ## Uso
 
