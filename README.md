@@ -40,7 +40,8 @@ no hace falta mandar *todo* por WARP.
    & "C:\Program Files\Cloudflare\Cloudflare WARP\warp-cli.exe" connect
    ```
 
-2. **Firefox 115 o superior.**
+2. **Firefox 140 o superior** (escritorio). En Android no está soportada: la API `dns` que usa
+   para detectar bloqueos no existe allí.
 3. Ninguna otra extensión de proxy activa (FoxyProxy, etc.), porque chocan entre sí.
 
 ## Instalación
