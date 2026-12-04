@@ -20,6 +20,8 @@ async function addAndGo(payload) {
 async function render() {
   const st = await send("getState");
 
+  hideRealIp = !!st.hideRealIp;
+  paintDirect();
   $("enabled").checked = st.enabled;
   $("probe").checked = st.probe;
   $("port").value = st.port;
@@ -100,11 +102,76 @@ async function render() {
   }
 }
 
+const COUNTRY = (() => {
+  try { return new Intl.DisplayNames(["es"], { type: "region" }); } catch (e) { return null; }
+})();
+
+function country(code) {
+  if (!code || code === "XX" || code === "T1") return "";
+  try { return (COUNTRY && COUNTRY.of(code)) || code; } catch (e) { return code; }
+}
+
+function showIp(id, ip, extra) {
+  const b = $(id);
+  b.dataset.ip = ip || "";
+  b.textContent = ip ? ip + (extra ? " · " + extra : "") : "no disponible";
+  b.disabled = !ip;
+  b.classList.remove("masked");
+  b.title = ip ? "Clic para copiar" : "";
+}
+
+// IP real: se puede ocultar (preferencia guardada). Oculta, no se muestra ni se copia.
+let hideRealIp = false;
+let lastDirect = null; // { ip, extra } | { ip: "" } mientras carga es null
+
+function paintDirect() {
+  const t = $("toggle-ip");
+  t.setAttribute("aria-pressed", String(hideRealIp));
+  const label = hideRealIp ? "Mostrar tu IP real" : "Ocultar tu IP real";
+  t.title = label;
+  t.setAttribute("aria-label", label);
+
+  const b = $("ip-direct");
+  if (hideRealIp) {
+    b.dataset.ip = "";
+    b.textContent = "oculta";
+    b.disabled = true;
+    b.classList.add("masked");
+    b.title = "";
+  } else if (lastDirect === null) {
+    b.dataset.ip = "";
+    b.textContent = "…";
+    b.disabled = true;
+    b.classList.remove("masked");
+  } else {
+    showIp("ip-direct", lastDirect.ip, lastDirect.extra);
+  }
+}
+
+async function copyIp(e) {
+  const b = e.currentTarget;
+  if (!b.dataset.ip) return;
+  try {
+    await navigator.clipboard.writeText(b.dataset.ip);
+    b.classList.add("copied");
+    const prev = b.textContent;
+    b.textContent = "Copiada ✓";
+    setTimeout(() => { b.textContent = prev; b.classList.remove("copied"); }, 1000);
+  } catch (err) { /* sin portapapeles */ }
+}
+
 async function checkWarp() {
   const box = $("status");
   box.className = "status";
   box.textContent = "Comprobando WARP…";
+  lastDirect = null; paintDirect();
+  showIp("ip-warp", "", ""); $("ip-warp").textContent = "…";
   const r = await send("checkWarp");
+  const d = r && r.direct;
+  lastDirect = { ip: d && d.ok ? d.ip : "", extra: d && d.ok ? country(d.loc) : "" };
+  paintDirect();
+  showIp("ip-warp", r && r.ip && r.warp !== "off" ? r.ip : "",
+    r && r.ip ? [r.colo ? "salida " + r.colo : "", country(r.loc)].filter(Boolean).join(", ") : "");
   if (r && r.ok) {
     box.className = "status ok";
     box.textContent = "WARP conectado · salida " + (r.colo || "?");
@@ -124,6 +191,13 @@ $("port").onchange = async e => {
   try { await send("setPort", { value: e.target.value }); checkWarp(); } catch (err) { render(); }
 };
 $("reset-ignored").onclick = async () => { await send("resetIgnored"); render(); };
+$("ip-direct").onclick = copyIp;
+$("toggle-ip").onclick = async () => {
+  hideRealIp = !hideRealIp;
+  paintDirect();
+  await send("setHideRealIp", { value: hideRealIp });
+};
+$("ip-warp").onclick = copyIp;
 $("open-history").onclick = async () => {
   await browser.tabs.create({ url: browser.runtime.getURL("history.html") });
   window.close();
@@ -144,5 +218,6 @@ $("add-form").onsubmit = async e => {
   }
 };
 
-render();
-checkWarp();
+// Primero se lee la preferencia de ocultar la IP real (render), y solo después se consulta la IP:
+// así nunca aparece, ni por un instante, si estaba oculta.
+render().finally(checkWarp);

@@ -6,6 +6,7 @@ const DEFAULTS = {
   sites: ["cytu.be"],
   port: 40000,
   probe: true,
+  hideRealIp: false,
   suggestions: [],
   ignored: [],
   history: [],
@@ -14,7 +15,8 @@ const DEFAULTS = {
   cfUpdated: 0
 };
 
-const CHECK_PARAM = "warp-selectivo-check";
+const CHECK_PARAM = "warp-selectivo-check";   // fuerza la petición por WARP
+const DIRECT_PARAM = "warp-selectivo-direct";  // fuerza la petición directa (IP real)
 const PROBE_TIMEOUT_MS = 6000;
 const PROBE_CACHE_MS = 30 * 60 * 1000;
 const ALERT_COOLDOWN_MS = 5 * 60 * 1000;
@@ -84,6 +86,7 @@ browser.proxy.onRequest.addListener(details => {
   try { url = new URL(details.url); } catch (e) { return { type: "direct" }; }
   const host = normalizeHost(url.hostname);
   if (host === "www.cloudflare.com" && url.searchParams.has(CHECK_PARAM)) return proxyInfo();
+  if (host === "www.cloudflare.com" && url.searchParams.has(DIRECT_PARAM)) return { type: "direct" };
   if (state.enabled && isListed(host)) return proxyInfo();
   return { type: "direct" };
 }, { urls: ["<all_urls>"] });
@@ -347,21 +350,40 @@ async function dismissSuggestion(domain) {
   await log("ignored", { domain });
 }
 
-async function checkWarp() {
+// Pide /cdn-cgi/trace de Cloudflare: devuelve la IP con la que sale la petición, el país (loc),
+// el centro de datos (colo) y si pasó por WARP.
+async function trace(param) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 8000);
   try {
-    const r = await fetch(`https://www.cloudflare.com/cdn-cgi/trace?${CHECK_PARAM}=1`, {
+    const r = await fetch(`https://www.cloudflare.com/cdn-cgi/trace?${param}=1`, {
       cache: "no-store", credentials: "omit", signal: ctrl.signal
     });
     const text = await r.text();
-    const kv = Object.fromEntries(text.trim().split("\n").map(l => l.split("=")));
-    return { ok: kv.warp === "on" || kv.warp === "plus", warp: kv.warp, colo: kv.colo, ip: kv.ip };
+    const kv = Object.fromEntries(text.trim().split("\n").map(l => {
+      const i = l.indexOf("=");
+      return [l.slice(0, i), l.slice(i + 1)];
+    }));
+    return { ok: true, ip: kv.ip, loc: kv.loc, colo: kv.colo, warp: kv.warp };
   } catch (e) {
     return { ok: false, error: ctrl.signal.aborted ? "timeout" : "sin conexión" };
   } finally {
     clearTimeout(timer);
   }
+}
+
+// Estado de WARP más la IP real (directa) y la IP de salida de WARP.
+async function checkWarp() {
+  const [viaWarp, direct] = await Promise.all([trace(CHECK_PARAM), trace(DIRECT_PARAM)]);
+  return {
+    ok: viaWarp.ok && (viaWarp.warp === "on" || viaWarp.warp === "plus"),
+    warp: viaWarp.warp,
+    colo: viaWarp.colo,
+    ip: viaWarp.ok ? viaWarp.ip : "",
+    loc: viaWarp.loc,
+    error: viaWarp.ok ? undefined : viaWarp.error,
+    direct
+  };
 }
 
 async function refreshRanges() {
@@ -418,6 +440,7 @@ browser.runtime.onMessage.addListener(async (msg) => {
       } catch (e) { /* sin pestaña */ }
       return {
         enabled: state.enabled, sites: state.sites, port: state.port, probe: state.probe,
+        hideRealIp: !!state.hideRealIp,
         suggestions: state.suggestions, ignoredCount: state.ignored.length, current,
         currentListed: current ? isListed(current) : false,
         currentBase: current ? baseDomain(current) : "",
@@ -437,6 +460,7 @@ browser.runtime.onMessage.addListener(async (msg) => {
       return true;
     }
     case "setProbe": state.probe = !!msg.value; await save(["probe"]); return true;
+    case "setHideRealIp": state.hideRealIp = !!msg.value; await save(["hideRealIp"]); return true;
     case "setPort": {
       const p = Number(msg.value);
       if (!(p >= 1 && p <= 65535)) throw new Error("Puerto no válido");

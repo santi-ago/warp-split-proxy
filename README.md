@@ -91,6 +91,8 @@ Firefox solo instala de forma permanente extensiones firmadas. Cada firma necesi
 Haz clic en el icono de la nube naranja:
 
 - **Estado de WARP** y punto de salida.
+- **Tu IP real** (conexión directa) y la **IP de WARP**, con el país. Clic en una IP para copiarla.
+  El icono del ojo oculta tu IP real (útil al compartir pantalla); la preferencia se recuerda.
 - **Esta pestaña:** botón para enviar el sitio actual por WARP.
 - **Posibles bloqueos detectados:** *Agregar* (envía el sitio por WARP y abre la página) o *Ignorar*.
 - **Sitios por WARP:** la lista, con opción de agregar o quitar.
@@ -113,7 +115,8 @@ y todo va directo.
 | `<all_urls>` | Aplicar todo lo anterior a cualquier sitio |
 
 La extensión no recopila ni envía datos. Las únicas peticiones propias son `/cdn-cgi/trace` (prueba
-rápida y estado de WARP) y la descarga semanal de los rangos de Cloudflare.
+rápida, estado de WARP y consulta de tu IP real y la de WARP, cada vez que abres el menú) y la
+descarga semanal de los rangos de Cloudflare.
 
 ## Limitaciones
 

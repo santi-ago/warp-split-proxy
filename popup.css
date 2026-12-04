@@ -51,6 +51,25 @@ li .grow { min-width: 0; overflow-wrap: anywhere; }
 .status.ok { color: var(--ok); }
 .status.bad { color: var(--bad); }
 .error { color: var(--bad); margin-top: 4px; }
+.ips { margin-top: 6px; display: grid; gap: 2px; }
+.ip-row { display: flex; align-items: baseline; gap: 8px; }
+.ip-row .label { flex: 0 0 72px; }
+button.ip {
+  flex: 1; min-width: 0; text-align: left; background: transparent; border: none; padding: 1px 0;
+  color: var(--fg); font-size: 12px; overflow-wrap: anywhere; white-space: normal; cursor: copy;
+}
+button.ip:hover { color: var(--accent); }
+button.ip.copied { color: var(--ok); }
+button.ip.masked { color: var(--muted); letter-spacing: .1em; cursor: default; }
+button.eye {
+  flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center;
+  width: 24px; height: 20px; padding: 0; background: transparent; border: none; color: var(--muted); cursor: pointer;
+}
+button.eye:hover { color: var(--accent); }
+button.eye:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 4px; }
+button.eye .eye-closed { display: none; }
+button.eye[aria-pressed="true"] .eye-open { display: none; }
+button.eye[aria-pressed="true"] .eye-closed { display: inline; }
 #sug-list li { background: var(--warn-bg); border-color: var(--warn-line); flex-wrap: wrap; }
 .small { font-size: 11px; color: var(--muted); }
 input[type=text], input[type=number] {
