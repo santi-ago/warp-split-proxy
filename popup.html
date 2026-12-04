@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>WARP Selectivo</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <img src="icons/icon.svg" alt="" width="22" height="22">
+    <h1>WARP Selectivo</h1>
+    <label class="switch" title="Activar o pausar el envío por WARP">
+      <input type="checkbox" id="enabled">
+      <span></span>
+    </label>
+  </header>
+
+  <div id="status" class="status">Comprobando WARP…</div>
+
+  <section id="current-box" hidden>
+    <div class="row">
+      <div class="grow">
+        <div class="label">Esta pestaña</div>
+        <div id="current-host" class="mono"></div>
+      </div>
+      <button id="current-btn"></button>
+    </div>
+  </section>
+
+  <section id="sug-box" hidden>
+    <h2>Posibles bloqueos detectados</h2>
+    <ul id="sug-list"></ul>
+  </section>
+
+  <section>
+    <h2>Sitios por WARP <span id="count" class="muted"></span></h2>
+    <ul id="sites"></ul>
+    <form id="add-form" class="row">
+      <input id="add-input" class="grow" type="text" placeholder="ejemplo.com" autocomplete="off" spellcheck="false">
+      <button type="submit">Agregar</button>
+    </form>
+    <div id="add-error" class="error" hidden></div>
+  </section>
+
+  <details>
+    <summary>Opciones</summary>
+    <label class="check">
+      <input type="checkbox" id="probe">
+      Detección rápida (avisa a los 6 s si un sitio de Cloudflare no responde)
+    </label>
+    <div class="row">
+      <label for="port" class="grow">Puerto del proxy WARP</label>
+      <input id="port" type="number" min="1" max="65535">
+    </div>
+    <div class="row">
+      <span class="grow muted" id="ignored-info"></span>
+      <button id="reset-ignored" class="link">Restablecer ignorados</button>
+    </div>
+  </details>
+
+  <script src="popup.js"></script>
+</body>
+</html>

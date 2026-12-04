@@ -1,0 +1,17 @@
+# Artefactos de web-ext (firmas y paquetes)
+web-ext-artifacts/
+*.xpi
+*.zip
+
+# Credenciales de firma de Mozilla
+.env
+.web-extrc*
+web-ext-config.*
+
+# Sistema / editores
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/
+node_modules/
