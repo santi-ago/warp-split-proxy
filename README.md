@@ -15,8 +15,15 @@ no hace falta mandar *todo* por WARP.
   SOCKS5 de WARP (`127.0.0.1:40000`). Todo lo demás va directo.
 - **Detección de bloqueos:** cuando una página o uno de sus recursos falla con un error de red
   (tiempo agotado o conexión cortada), la extensión resuelve el dominio y comprueba si su IP está en
-  los [rangos de Cloudflare](https://www.cloudflare.com/ips/). Si lo está, muestra una notificación:
-  un clic lo agrega a la lista y recarga la pestaña.
+  los [rangos de Cloudflare](https://www.cloudflare.com/ips/). Si lo está, muestra una notificación
+  y lo deja pendiente en el menú (aunque cierres la notificación).
+- **Agregar y abrir:** al agregar un sitio desde la notificación o el menú, la extensión trae al
+  frente la pestaña donde falló y vuelve a abrir la página, ya por WARP. Si esa pestaña se cerró o
+  ya muestra otro sitio, abre una nueva. Después comprueba si la página cargó.
+- **Historial:** guarda los últimos 200 eventos (bloqueos detectados, avisos cerrados, sitios
+  agregados, quitados o ignorados, si la página cargó por WARP o siguió fallando, WARP caído). El
+  menú muestra los más recientes y "Ver historial completo" abre una página con filtro y
+  exportación a CSV.
 - **Detección rápida (opcional, activada por defecto):** al abrir un sitio de Cloudflare que no
   está en la lista, pide `/cdn-cgi/trace` (unos pocos bytes). Si no responde en 6 s, avisa sin
   esperar a que Firefox se rinda.
@@ -63,8 +70,9 @@ Haz clic en el icono de la nube naranja:
 
 - **Estado de WARP** y punto de salida.
 - **Esta pestaña:** botón para enviar el sitio actual por WARP.
-- **Posibles bloqueos detectados:** *Agregar* o *Ignorar*.
+- **Posibles bloqueos detectados:** *Agregar* (envía el sitio por WARP y abre la página) o *Ignorar*.
 - **Sitios por WARP:** la lista, con opción de agregar o quitar.
+- **Historial:** los eventos más recientes y el enlace al historial completo.
 - **Opciones:** detección rápida, puerto del proxy, restablecer ignorados.
 
 El número en el icono indica las sugerencias pendientes. Si dice `off`, la extensión está pausada
@@ -100,5 +108,7 @@ manifest.json   Manifiesto (MV2, Firefox)
 lib.js          Rangos de Cloudflare, CIDR IPv4/IPv6, utilidades de dominios
 background.js   Proxy, detección, avisos y mensajes del menú
 popup.html/.js/.css  Menú de la barra de herramientas
+history.html/.js/.css  Página de historial completo
+events.js       Textos de los eventos del historial
 icons/          Iconos
 ```

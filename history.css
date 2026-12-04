@@ -1,0 +1,23 @@
+body {
+  width: auto;
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 24px 16px;
+  font-size: 14px;
+}
+h1 { font-size: 20px; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 16px 0 8px; }
+.toolbar input[type=text] { flex: 1 1 240px; min-width: 0; }
+select {
+  padding: 5px 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); font: inherit;
+}
+.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); background: var(--card); position: sticky; top: 0; }
+tr:last-child td { border-bottom: none; }
+td.when { white-space: nowrap; font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: var(--muted); }
+td.site { font-family: ui-monospace, Consolas, monospace; white-space: nowrap; }
+td .tag { white-space: nowrap; }
+td.detail { overflow-wrap: anywhere; }
+.empty { text-align: center; color: var(--muted); padding: 24px; }

@@ -1,4 +1,5 @@
 "use strict";
+/* global KIND_TEXT, EVENT_LABEL, EVENT_TONE, describeEvent, formatTime, timeAgo */
 
 const $ = id => document.getElementById(id);
 const send = (action, extra) => browser.runtime.sendMessage(Object.assign({ action }, extra || {}));
@@ -10,19 +11,11 @@ function el(tag, props, children) {
   return e;
 }
 
-function timeAgo(t) {
-  const s = Math.round((Date.now() - t) / 1000);
-  if (s < 60) return "hace " + s + " s";
-  if (s < 3600) return "hace " + Math.round(s / 60) + " min";
-  if (s < 86400) return "hace " + Math.round(s / 3600) + " h";
-  return "hace " + Math.round(s / 86400) + " d";
+// Después de agregar un sitio con página asociada, el navegador la abre; el menú se cierra.
+async function addAndGo(payload) {
+  await send(payload.action, payload);
+  window.close();
 }
-
-const KIND_TEXT = {
-  page: "la página no cargó",
-  resource: "falló contenido de la página",
-  probe: "no respondió en 6 s"
-};
 
 async function render() {
   const st = await send("getState");
@@ -34,7 +27,7 @@ async function render() {
   $("reset-ignored").hidden = !st.ignoredCount;
 
   // Pestaña actual
-  if (st.current && !/^(about|moz-extension)/.test(st.current)) {
+  if (st.current) {
     $("current-box").hidden = false;
     $("current-host").textContent = st.current;
     const btn = $("current-btn");
@@ -42,21 +35,18 @@ async function render() {
       btn.textContent = "Va por WARP ✓";
       btn.className = "secondary";
       btn.disabled = true;
+      btn.onclick = null;
     } else {
       btn.textContent = "Enviar " + st.currentBase + " por WARP";
       btn.className = "";
       btn.disabled = false;
-      btn.onclick = async () => {
-        await send("addSite", { domain: st.currentBase });
-        await send("reloadActive");
-        render();
-      };
+      btn.onclick = () => addAndGo({ action: "addCurrentTab" });
     }
   } else {
     $("current-box").hidden = true;
   }
 
-  // Sugerencias
+  // Sugerencias pendientes
   const sl = $("sug-list");
   sl.replaceChildren();
   $("sug-box").hidden = !st.suggestions.length;
@@ -70,8 +60,8 @@ async function render() {
           " · " + timeAgo(s.time)
       })
     ]);
-    const add = el("button", { textContent: "Agregar" });
-    add.onclick = async () => { await send("addSite", { domain: s.domain, reload: true }); render(); };
+    const add = el("button", { textContent: "Agregar", title: "Enviar por WARP y abrir la página" });
+    add.onclick = () => addAndGo({ action: "addSite", domain: s.domain, source: "popup-suggestion", open: true });
     const ign = el("button", { className: "secondary", textContent: "Ignorar" });
     ign.onclick = async () => { await send("dismiss", { domain: s.domain }); render(); };
     sl.append(el("li", {}, [info, add, ign]));
@@ -88,6 +78,25 @@ async function render() {
     const rm = el("button", { className: "icon", textContent: "×", title: "Quitar " + d });
     rm.onclick = async () => { await send("removeSite", { domain: d }); render(); };
     ul.append(el("li", {}, [el("span", { className: "grow mono", textContent: d }), rm]));
+  }
+
+  // Historial reciente
+  const hl = $("history");
+  hl.replaceChildren();
+  $("hist-count").textContent = st.historyCount ? "(" + st.historyCount + ")" : "";
+  if (!st.recent.length) {
+    hl.append(el("li", { className: "muted", textContent: "Sin eventos todavía" }));
+  }
+  for (const e of st.recent) {
+    hl.append(el("li", { title: formatTime(e.t) }, [
+      el("div", { className: "grow" }, [
+        el("div", {}, [
+          el("span", { className: "tag " + (EVENT_TONE[e.type] || "muted"), textContent: EVENT_LABEL[e.type] || e.type }),
+          el("span", { className: "small", textContent: " " + timeAgo(e.t) })
+        ]),
+        el("div", { className: "small", textContent: describeEvent(e) })
+      ])
+    ]));
   }
 }
 
@@ -115,6 +124,10 @@ $("port").onchange = async e => {
   try { await send("setPort", { value: e.target.value }); checkWarp(); } catch (err) { render(); }
 };
 $("reset-ignored").onclick = async () => { await send("resetIgnored"); render(); };
+$("open-history").onclick = async () => {
+  await browser.tabs.create({ url: browser.runtime.getURL("history.html") });
+  window.close();
+};
 
 $("add-form").onsubmit = async e => {
   e.preventDefault();
@@ -122,7 +135,7 @@ $("add-form").onsubmit = async e => {
   if (!v) return;
   $("add-error").hidden = true;
   try {
-    await send("addSite", { domain: v });
+    await send("addSite", { domain: v, source: "manual" });
     $("add-input").value = "";
     render();
   } catch (err) {

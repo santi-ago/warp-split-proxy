@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>Historial · WARP Selectivo</title>
+  <link rel="stylesheet" href="popup.css">
+  <link rel="stylesheet" href="history.css">
+</head>
+<body>
+  <header>
+    <img src="icons/icon.svg" alt="" width="26" height="26">
+    <h1>Historial de WARP Selectivo</h1>
+  </header>
+
+  <div class="toolbar">
+    <input id="filter" type="text" placeholder="Filtrar por sitio o texto…" autocomplete="off" spellcheck="false">
+    <select id="type">
+      <option value="">Todos los eventos</option>
+    </select>
+    <span class="grow"></span>
+    <button id="export">Exportar CSV</button>
+    <button id="clear" class="secondary">Borrar historial</button>
+  </div>
+
+  <p id="summary" class="muted"></p>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Fecha y hora</th><th>Evento</th><th>Sitio</th><th>Detalle</th></tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+
+  <script src="events.js"></script>
+  <script src="history.js"></script>
+</body>
+</html>

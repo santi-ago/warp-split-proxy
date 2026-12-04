@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "WARP Selectivo",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Routes only the sites you choose through the Cloudflare WARP proxy and alerts you when a Cloudflare-hosted site appears to be blocked by your ISP.",
   "browser_specific_settings": {
     "gecko": {

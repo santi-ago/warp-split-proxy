@@ -8,6 +8,7 @@ const DEFAULTS = {
   probe: true,
   suggestions: [],
   ignored: [],
+  history: [],
   cfV4: null,
   cfV6: null,
   cfUpdated: 0
@@ -19,6 +20,8 @@ const PROBE_CACHE_MS = 30 * 60 * 1000;
 const ALERT_COOLDOWN_MS = 5 * 60 * 1000;
 const RANGES_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_SUGGESTIONS = 20;
+const MAX_HISTORY = 200;
+const WATCH_MS = 2 * 60 * 1000;
 
 // Errores de red que produce un bloqueo por IP (los paquetes se descartan o la conexión se corta).
 const NET_ERRORS = new Set([
@@ -33,12 +36,15 @@ const PROXY_ERRORS = new Set([
   "NS_ERROR_UNKNOWN_PROXY_HOST",
   "NS_ERROR_SOCKS_CONNECTION_REFUSED"
 ]);
+// Errores que no indican un fallo real (el usuario canceló, navegó a otra parte, etc.).
+const IGNORED_ERRORS = new Set(["NS_BINDING_ABORTED", "NS_ERROR_ABORT"]);
 
 let state = Object.assign({}, DEFAULTS);
 let isCloudflareIP = makeMatcher(CF_RANGES_V4, CF_RANGES_V6);
 const probeCache = new Map();   // host -> momento de la última prueba
 const lastAlert = new Map();    // dominio -> momento del último aviso
-const tabForDomain = new Map(); // dominio -> pestaña a recargar al agregarlo
+const clickedNotes = new Set(); // notificaciones en las que se hizo clic
+const watches = new Map();      // pestaña -> { domain, url, timer } tras agregar un sitio
 let lastWarpDownAlert = 0;
 
 const ready = browser.storage.local.get(DEFAULTS).then(s => {
@@ -54,12 +60,22 @@ function save(keys) {
   return browser.storage.local.set(obj);
 }
 
+function log(type, data) {
+  const entry = Object.assign({ t: Date.now(), type }, data || {});
+  state.history = [entry].concat(state.history || []).slice(0, MAX_HISTORY);
+  return save(["history"]);
+}
+
 function isListed(host) {
   return state.sites.some(d => hostMatches(host, d));
 }
 
 function proxyInfo() {
   return { type: "socks", host: "127.0.0.1", port: Number(state.port) || 40000, proxyDNS: true };
+}
+
+function isProxied(d) {
+  return !!(d.proxyInfo && d.proxyInfo.type && d.proxyInfo.type.startsWith("socks"));
 }
 
 // ---------- Enrutamiento: solo los sitios de la lista van por WARP ----------
@@ -87,6 +103,7 @@ async function resolve(host) {
   }
 }
 
+// info: { kind, tabId, pageHost, url } — url es la dirección a abrir cuando se agregue el sitio.
 async function consider(host, info) {
   if (!host || isListed(host)) return;
   const ips = await resolve(host);
@@ -95,7 +112,6 @@ async function consider(host, info) {
 
   const domain = baseDomain(host);
   if (isListed(domain) || state.ignored.includes(domain)) return;
-  if (info.tabId >= 0) tabForDomain.set(domain, info.tabId);
 
   const sug = {
     domain,
@@ -103,6 +119,8 @@ async function consider(host, info) {
     ip: cfIp,
     kind: info.kind,            // "page" | "resource" | "probe"
     pageHost: info.pageHost || "",
+    url: info.url || "",
+    tabId: info.tabId,
     time: Date.now()
   };
   state.suggestions = [sug].concat(state.suggestions.filter(s => s.domain !== domain)).slice(0, MAX_SUGGESTIONS);
@@ -112,6 +130,7 @@ async function consider(host, info) {
   const prev = lastAlert.get(domain) || 0;
   if (Date.now() - prev < ALERT_COOLDOWN_MS) return;
   lastAlert.set(domain, Date.now());
+  await log("detected", { domain, host, ip: cfIp, kind: info.kind, pageHost: sug.pageHost, url: sug.url });
   notifySuggestion(sug);
 }
 
@@ -119,14 +138,15 @@ function notifySuggestion(s) {
   let message;
   if (s.kind === "resource" && s.pageHost && s.pageHost !== s.host) {
     message = `${s.pageHost} no pudo cargar contenido de ${s.host} (IP de Cloudflare ${s.ip}). ` +
-      `Posible bloqueo de tu proveedor. Haz clic para enviar ${s.domain} por WARP y recargar.`;
+      `Posible bloqueo de tu proveedor. Haz clic para enviar ${s.domain} por WARP y volver a abrir la página.`;
   } else if (s.kind === "probe") {
     message = `${s.host} no respondió en ${PROBE_TIMEOUT_MS / 1000} s (IP de Cloudflare ${s.ip}). ` +
-      `Posible bloqueo de tu proveedor. Haz clic para enviar ${s.domain} por WARP y recargar.`;
+      `Posible bloqueo de tu proveedor. Haz clic para enviar ${s.domain} por WARP y abrir la página.`;
   } else {
     message = `${s.host} no cargó (IP de Cloudflare ${s.ip}). ` +
-      `Posible bloqueo de tu proveedor. Haz clic para enviar ${s.domain} por WARP y recargar.`;
+      `Posible bloqueo de tu proveedor. Haz clic para enviar ${s.domain} por WARP y abrir la página.`;
   }
+  clickedNotes.delete("sug:" + s.domain);
   browser.notifications.create("sug:" + s.domain, {
     type: "basic",
     iconUrl: browser.runtime.getURL("icons/icon-96.png"),
@@ -135,9 +155,10 @@ function notifySuggestion(s) {
   });
 }
 
-function notifyWarpDown() {
+function notifyWarpDown(host) {
   if (Date.now() - lastWarpDownAlert < ALERT_COOLDOWN_MS) return;
   lastWarpDownAlert = Date.now();
+  log("warp_down", { port: state.port, host: host || "" });
   browser.notifications.create("warpdown", {
     type: "basic",
     iconUrl: browser.runtime.getURL("icons/icon-96.png"),
@@ -146,9 +167,9 @@ function notifyWarpDown() {
   });
 }
 
-function pageHostForTab(tabId) {
-  if (tabId < 0) return Promise.resolve("");
-  return browser.tabs.get(tabId).then(t => hostOf(t.url || ""), () => "");
+function tabInfo(tabId) {
+  if (tabId < 0) return Promise.resolve(null);
+  return browser.tabs.get(tabId).then(t => t, () => null);
 }
 
 browser.webRequest.onErrorOccurred.addListener(async d => {
@@ -156,15 +177,66 @@ browser.webRequest.onErrorOccurred.addListener(async d => {
   const host = hostOf(d.url);
   if (!host) return;
   await ready;
-  if (d.proxyInfo && d.proxyInfo.type && d.proxyInfo.type.startsWith("socks")) {
-    if (PROXY_ERRORS.has(d.error)) notifyWarpDown();
+
+  if (watches.has(d.tabId)) {
+    const w = watches.get(d.tabId);
+    if (hostMatches(host, w.domain) && !IGNORED_ERRORS.has(d.error)) {
+      endWatch(d.tabId);
+      await log("load_fail", { domain: w.domain, host, url: d.url, error: d.error });
+      browser.notifications.create("fail:" + w.domain, {
+        type: "basic",
+        iconUrl: browser.runtime.getURL("icons/icon-96.png"),
+        title: host + " sigue sin cargar",
+        message: `Tampoco cargó por WARP (${d.error}). Revisa que WARP esté conectado en modo Proxy ` +
+          "o si la página necesita otros dominios (menú de la extensión → Historial)."
+      });
+    }
+  }
+
+  if (isProxied(d)) {
+    if (PROXY_ERRORS.has(d.error)) notifyWarpDown(host);
     return;
   }
   if (!NET_ERRORS.has(d.error)) return;
-  const kind = d.type === "main_frame" ? "page" : "resource";
-  const pageHost = kind === "page" ? host : await pageHostForTab(d.tabId);
-  consider(host, { kind, tabId: d.tabId, pageHost });
+
+  if (d.type === "main_frame") {
+    consider(host, { kind: "page", tabId: d.tabId, pageHost: host, url: d.url });
+  } else {
+    const tab = await tabInfo(d.tabId);
+    const pageUrl = tab && tab.url ? tab.url : "";
+    consider(host, { kind: "resource", tabId: d.tabId, pageHost: hostOf(pageUrl), url: pageUrl });
+  }
 }, { urls: ["<all_urls>"] });
+
+// Resultado de la carga después de agregar un sitio: la primera petición de esa pestaña hacia el
+// dominio agregado (la página misma o un recurso suyo) dice si ya funciona por WARP.
+browser.webRequest.onCompleted.addListener(async d => {
+  if (!watches.has(d.tabId)) return;
+  const w = watches.get(d.tabId);
+  const host = hostOf(d.url);
+  if (!hostMatches(host, w.domain)) return;
+  await ready;
+  endWatch(d.tabId);
+  if (isProxied(d)) {
+    await log("load_ok", { domain: w.domain, host, url: d.url, status: d.statusCode });
+  } else {
+    await log("load_fail", { domain: w.domain, host, url: d.url, error: "no pasó por WARP" });
+  }
+}, { urls: ["<all_urls>"] });
+
+function startWatch(tabId, domain, url) {
+  endWatch(tabId);
+  const timer = setTimeout(() => watches.delete(tabId), WATCH_MS);
+  watches.set(tabId, { domain, url, timer });
+}
+
+function endWatch(tabId) {
+  const w = watches.get(tabId);
+  if (w) clearTimeout(w.timer);
+  watches.delete(tabId);
+}
+
+browser.tabs.onRemoved.addListener(tabId => endWatch(tabId));
 
 // Detección rápida: al abrir un sitio de Cloudflare que no está en la lista,
 // pide /cdn-cgi/trace (unos pocos bytes). Si no responde en 6 s, avisa.
@@ -193,33 +265,76 @@ async function probeIfNeeded(d) {
       credentials: "omit", cache: "no-store", signal: ctrl.signal
     });
   } catch (e) {
-    if (ctrl.signal.aborted) consider(host, { kind: "probe", tabId: d.tabId, pageHost: host });
+    if (ctrl.signal.aborted) consider(host, { kind: "probe", tabId: d.tabId, pageHost: host, url: d.url });
   } finally {
     clearTimeout(timer);
   }
 }
 
 // ---------- Acciones ----------
-async function addSite(raw, reloadTab) {
+
+// Abre la página después de agregar el sitio: trae la pestaña original al frente y vuelve a cargar
+// la dirección (ya por WARP). Si esa pestaña se cerró o ya muestra otro sitio, abre una nueva.
+async function openTarget(target, domain) {
+  if (!target || !target.url || !/^https?:/i.test(target.url)) return;
+  const tab = await tabInfo(target.tabId);
+  const tabHost = tab ? hostOf(tab.url || "") : "";
+  const sameTab = !!tab && (tabHost === hostOf(target.url) || (!!target.pageHost && tabHost === target.pageHost));
+  let tabId;
+  if (sameTab) {
+    tabId = tab.id;
+    startWatch(tabId, domain, target.url);
+    await browser.tabs.update(tabId, { active: true, url: target.url });
+    try { await browser.windows.update(tab.windowId, { focused: true }); } catch (e) { /* sin ventana */ }
+  } else {
+    const t = await browser.tabs.create({ url: target.url, active: true });
+    tabId = t.id;
+    startWatch(tabId, domain, target.url);
+    try { await browser.windows.update(t.windowId, { focused: true }); } catch (e) { /* sin ventana */ }
+  }
+  await log("opened", { domain, url: target.url, newTab: !sameTab });
+}
+
+// opts: { source, target } — target: { tabId, url, pageHost } de la página a abrir, o null.
+async function addSite(raw, opts) {
+  opts = opts || {};
   const domain = normalizeHost(raw);
   if (!domain || !/^[a-z0-9.:-]+$/.test(domain)) throw new Error("Dominio no válido");
-  if (!state.sites.includes(domain)) {
-    state.sites = state.sites.concat(domain).sort();
-  }
+
+  const sug = state.suggestions.find(s => s.domain === domain || hostMatches(s.host, domain));
+  const target = opts.target || (opts.open && sug ? { tabId: sug.tabId, url: sug.url, pageHost: sug.pageHost } : null);
+
+  const isNew = !state.sites.includes(domain);
+  if (isNew) state.sites = state.sites.concat(domain).sort();
   state.suggestions = state.suggestions.filter(s => !hostMatches(s.domain, domain) && !hostMatches(s.host, domain));
   await save(["sites", "suggestions"]);
   updateBadge();
+  clickedNotes.add("sug:" + domain);
   browser.notifications.clear("sug:" + domain);
-  if (reloadTab) {
-    const tabId = tabForDomain.get(domain);
-    if (tabId !== undefined) browser.tabs.reload(tabId).catch(() => {});
+  if (isNew) await log("added", { domain, source: opts.source || "manual" });
+
+  if (target) {
+    try { await openTarget(target, domain); } catch (e) { console.warn("WARP Selectivo - no se pudo abrir la página:", e); }
   }
   return domain;
 }
 
+async function addCurrentTab() {
+  const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
+  if (!tab || !tab.url) throw new Error("No hay pestaña activa");
+  const host = hostOf(tab.url);
+  if (!host) throw new Error("Esta pestaña no tiene un sitio web");
+  return addSite(baseDomain(host), {
+    source: "popup-tab",
+    target: { tabId: tab.id, url: tab.url, pageHost: host }
+  });
+}
+
 async function removeSite(domain) {
+  if (!state.sites.includes(domain)) return;
   state.sites = state.sites.filter(d => d !== domain);
   await save(["sites"]);
+  await log("removed", { domain });
 }
 
 async function dismissSuggestion(domain) {
@@ -227,7 +342,9 @@ async function dismissSuggestion(domain) {
   if (!state.ignored.includes(domain)) state.ignored = state.ignored.concat(domain);
   await save(["suggestions", "ignored"]);
   updateBadge();
+  clickedNotes.add("sug:" + domain);
   browser.notifications.clear("sug:" + domain);
+  await log("ignored", { domain });
 }
 
 async function checkWarp() {
@@ -277,8 +394,17 @@ function updateBadge() {
 }
 
 browser.notifications.onClicked.addListener(id => {
-  if (id.startsWith("sug:")) addSite(id.slice(4), true).catch(() => {});
+  clickedNotes.add(id);
+  if (id.startsWith("sug:")) addSite(id.slice(4), { source: "notification", open: true }).catch(() => {});
   browser.notifications.clear(id);
+});
+
+browser.notifications.onClosed.addListener(async id => {
+  if (!id.startsWith("sug:")) return;
+  if (clickedNotes.delete(id)) return;
+  const domain = id.slice(4);
+  await ready;
+  if (state.suggestions.some(s => s.domain === domain)) await log("notif_closed", { domain });
 });
 
 browser.runtime.onMessage.addListener(async (msg) => {
@@ -292,27 +418,34 @@ browser.runtime.onMessage.addListener(async (msg) => {
       } catch (e) { /* sin pestaña */ }
       return {
         enabled: state.enabled, sites: state.sites, port: state.port, probe: state.probe,
-        suggestions: state.suggestions, ignoredCount: state.ignored.length, current, currentListed: current ? isListed(current) : false,
-        currentBase: current ? baseDomain(current) : ""
+        suggestions: state.suggestions, ignoredCount: state.ignored.length, current,
+        currentListed: current ? isListed(current) : false,
+        currentBase: current ? baseDomain(current) : "",
+        recent: (state.history || []).slice(0, 5), historyCount: (state.history || []).length
       };
     }
-    case "addSite": return addSite(msg.domain, msg.reload);
+    case "addSite": return addSite(msg.domain, { source: msg.source || "manual", open: !!msg.open });
+    case "addCurrentTab": return addCurrentTab();
     case "removeSite": return removeSite(msg.domain);
     case "dismiss": return dismissSuggestion(msg.domain);
-    case "setEnabled": state.enabled = !!msg.value; await save(["enabled"]); updateBadge(); return true;
+    case "setEnabled": {
+      const v = !!msg.value;
+      if (v !== state.enabled) {
+        state.enabled = v; await save(["enabled"]); updateBadge();
+        await log(v ? "resumed" : "paused");
+      }
+      return true;
+    }
     case "setProbe": state.probe = !!msg.value; await save(["probe"]); return true;
     case "setPort": {
       const p = Number(msg.value);
       if (!(p >= 1 && p <= 65535)) throw new Error("Puerto no válido");
       state.port = p; await save(["port"]); return true;
     }
-    case "resetIgnored": state.ignored = []; await save(["ignored"]); return true;
+    case "resetIgnored": state.ignored = []; await save(["ignored"]); await log("ignored_reset"); return true;
     case "checkWarp": return checkWarp();
-    case "reloadActive": {
-      const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
-      if (tab) await browser.tabs.reload(tab.id);
-      return true;
-    }
+    case "getHistory": return state.history || [];
+    case "clearHistory": state.history = []; await save(["history"]); return true;
     default: return undefined;
   }
 });
